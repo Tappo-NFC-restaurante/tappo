@@ -225,7 +225,7 @@ export const TableNfcProvisioner: React.FC<TableNfcProvisionerProps> = ({
 
       {/* Modal QR Code de Contingência */}
       {selectedQrTable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
           <div className="bg-tappo-surface border border-zinc-700 rounded-3xl w-full max-w-sm p-6 shadow-2xl flex flex-col items-center gap-4 text-center">
             <h3 className="text-base font-black text-white font-display">
               {tenant.name} — {selectedQrTable.label}
@@ -266,7 +266,7 @@ export const TableNfcProvisioner: React.FC<TableNfcProvisionerProps> = ({
 
       {/* Modal Nova Mesa */}
       {isNewTableModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
           <div className="bg-tappo-surface border border-zinc-700 rounded-3xl w-full max-w-sm p-6 shadow-2xl flex flex-col gap-4">
             <h3 className="text-base font-black text-white">Provisionar Nova Mesa</h3>
             <p className="text-xs text-zinc-400">

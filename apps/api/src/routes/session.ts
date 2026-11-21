@@ -57,6 +57,9 @@ router.get('/current', async (req: Request, res: Response) => {
         subtitle: session.tenant.subtitle,
         logo_url: session.tenant.logo_url,
         cover_url: session.tenant.cover_url,
+        latitude: session.tenant.latitude,
+        longitude: session.tenant.longitude,
+        radius_meters: session.tenant.radius_meters,
         has_geofencing: Boolean(session.tenant.latitude && session.tenant.longitude),
       },
       orders,
@@ -116,10 +119,12 @@ router.post('/orders', async (req: Request, res: Response) => {
         menu_item_id: dbItem.id,
         quantity,
         unit_price_cents: unitPriceCents,
+        notes: inputItem.notes ? String(inputItem.notes).trim().slice(0, 250) : null,
       };
     });
 
-    // 3. Geofencing (Anti-trollagem remota)
+    // 3. Geofencing Estrito (Anti-trollagem remota)
+    const hasGeofence = Boolean(session.tenant.latitude && session.tenant.longitude);
     const geofenceResult = verifyGeofence(
       clientCoords,
       {
@@ -128,6 +133,20 @@ router.post('/orders', async (req: Request, res: Response) => {
       },
       session.tenant.radius_meters
     );
+
+    // Se o restaurante possui localização cadastrada e o cliente está fora do raio
+    if (hasGeofence && !geofenceResult.verified) {
+      return res.status(403).json({
+        error: `Bloqueio Anti-Trote: Você está ${
+          geofenceResult.distanceMeters !== undefined
+            ? `a ${geofenceResult.distanceMeters}m de distância do restaurante`
+            : 'sem localização informada'
+        } (raio máximo permitido: ${session.tenant.radius_meters}m). Para evitar pedidos falsos, você precisa estar presencialmente na mesa do restaurante.`,
+        code: 'GEOFENCE_BLOCKED',
+        distanceMeters: geofenceResult.distanceMeters,
+        radiusMeters: session.tenant.radius_meters,
+      });
+    }
 
     // 4. Cria o pedido no banco
     const order = await prisma.order.create({
@@ -176,7 +195,7 @@ router.post('/orders', async (req: Request, res: Response) => {
  */
 router.post('/calls', async (req: Request, res: Response) => {
   const session = req.tableSession!;
-  const { type, reason, paymentMethod, includeTip, estimatedTotalCents } = req.body;
+  const { type, reason, paymentMethod, includeTip, estimatedTotalCents, clientCoords } = req.body;
 
   if (!type || !['WAITER', 'BILL'].includes(type)) {
     return res.status(400).json({ error: 'Tipo de chamado inválido. Use WAITER ou BILL' });
@@ -195,8 +214,33 @@ router.post('/calls', async (req: Request, res: Response) => {
     });
   }
 
+  // 2. Geofencing Estrito (Anti-trollagem remota)
+  const hasGeofence = Boolean(session.tenant.latitude && session.tenant.longitude);
+  const geofenceResult = verifyGeofence(
+    clientCoords,
+    {
+      latitude: session.tenant.latitude,
+      longitude: session.tenant.longitude,
+    },
+    session.tenant.radius_meters
+  );
+
+  // Bloqueia qualquer chamado remoto caso o restaurante tenha geofence ativo
+  if (hasGeofence && !geofenceResult.verified) {
+    return res.status(403).json({
+      error: `Bloqueio Anti-Trote: Você está ${
+        geofenceResult.distanceMeters !== undefined
+          ? `a aproximadamente ${geofenceResult.distanceMeters}m de distância do restaurante`
+          : 'sem localização informada'
+      } (raio máximo permitido: ${session.tenant.radius_meters}m). Para chamar atendimento ou pedir a conta, você precisa estar presencialmente na mesa do restaurante.`,
+      code: 'GEOFENCE_BLOCKED',
+      distanceMeters: geofenceResult.distanceMeters,
+      radiusMeters: session.tenant.radius_meters,
+    });
+  }
+
   try {
-    // 2. Persiste chamado
+    // 3. Persiste chamado
     const call = await prisma.tableCall.create({
       data: {
         session_id: session.id,
@@ -214,7 +258,7 @@ router.post('/calls', async (req: Request, res: Response) => {
       },
     });
 
-    // 3. Emite WebSocket imediato para o painel do restaurante
+    // 4. Emite WebSocket imediato para o painel do restaurante
     emitToTenant(session.tenant_id, 'call:created', {
       call,
       tableLabel: session.table.label,
@@ -231,6 +275,50 @@ router.post('/calls', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Erro ao registrar chamado:', error);
     return res.status(500).json({ error: 'Erro interno ao registrar chamado' });
+  }
+});
+
+/**
+ * POST /api/session/items/:itemId/like
+ * Incrementa as curtidas (coração) de um item do cardápio.
+ * Isolamento multi-tenant rigoroso: valida se o item pertence ao tenant_id da sessão ativa.
+ */
+router.post('/items/:itemId/like', async (req: Request, res: Response) => {
+  const session = req.tableSession!;
+  const { itemId } = req.params;
+
+  try {
+    const menuItem = await prisma.menuItem.findFirst({
+      where: {
+        id: itemId,
+        tenant_id: session.tenant_id,
+      },
+    });
+
+    if (!menuItem) {
+      return res.status(404).json({ error: 'Item não encontrado neste restaurante' });
+    }
+
+    const updated = await prisma.menuItem.update({
+      where: { id: itemId },
+      data: {
+        likes_count: { increment: 1 },
+      },
+      select: {
+        id: true,
+        name: true,
+        likes_count: true,
+      },
+    });
+
+    return res.json({
+      success: true,
+      itemId: updated.id,
+      likesCount: updated.likes_count,
+    });
+  } catch (error) {
+    console.error('Erro ao curtir item do cardápio:', error);
+    return res.status(500).json({ error: 'Erro interno ao registrar curtida' });
   }
 });
 

@@ -147,6 +147,7 @@ model MenuItem {
   is_best_seller     Boolean     @default(false)
   is_story_highlight Boolean     @default(false)
   is_available       Boolean     @default(true)
+  likes_count        Int         @default(0)
   created_at         DateTime    @default(now())
   updated_at         DateTime    @updatedAt
 
@@ -184,6 +185,7 @@ model OrderItem {
   menu_item_id     String
   quantity         Int      @default(1)
   unit_price_cents Int
+  notes            String?
 
   order            Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
   menu_item        MenuItem @relation(fields: [menu_item_id], references: [id], onDelete: Restrict)

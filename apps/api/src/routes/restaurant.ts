@@ -468,4 +468,91 @@ router.delete('/items/:id', async (req: Request, res: Response) => {
   }
 });
 
+/* =========================================================================
+   LOCALIZAÇÃO DO RESTAURANTE E ANTI-TROTE (GEOFENCING)
+   ========================================================================= */
+
+/**
+ * GET /api/restaurant/location
+ * Retorna as coordenadas e status de geofencing do restaurante
+ */
+router.get('/location', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: {
+        id: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        radius_meters: true,
+      },
+    });
+
+    if (!tenant) return res.status(404).json({ error: 'Restaurante não encontrado' });
+
+    return res.json({
+      latitude: tenant.latitude,
+      longitude: tenant.longitude,
+      radius_meters: tenant.radius_meters,
+      has_geofencing: Boolean(tenant.latitude && tenant.longitude),
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Erro ao buscar localização' });
+  }
+});
+
+/**
+ * PATCH /api/restaurant/location
+ * Calibra a localização física do restaurante e raio de geofencing anti-trote
+ */
+router.patch('/location', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const { latitude, longitude, radius_meters, enabled } = req.body;
+
+    const dataToUpdate: any = {};
+
+    if (enabled === false) {
+      dataToUpdate.latitude = null;
+      dataToUpdate.longitude = null;
+    } else {
+      if (latitude !== undefined) dataToUpdate.latitude = latitude === null ? null : parseFloat(latitude);
+      if (longitude !== undefined) dataToUpdate.longitude = longitude === null ? null : parseFloat(longitude);
+    }
+
+    if (radius_meters !== undefined) {
+      dataToUpdate.radius_meters = Math.max(20, parseInt(radius_meters, 10) || 100);
+    }
+
+    const updated = await prisma.tenant.update({
+      where: { id: tenantId },
+      data: dataToUpdate,
+      select: {
+        id: true,
+        name: true,
+        latitude: true,
+        longitude: true,
+        radius_meters: true,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: updated.latitude && updated.longitude
+        ? `Localização calibrada com sucesso! Raio de proteção anti-trote: ${updated.radius_meters}m.`
+        : 'Bloqueio de localização desativado (Modo Demonstração).',
+      location: {
+        latitude: updated.latitude,
+        longitude: updated.longitude,
+        radius_meters: updated.radius_meters,
+        has_geofencing: Boolean(updated.latitude && updated.longitude),
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || 'Erro ao atualizar localização' });
+  }
+});
+
 export default router;

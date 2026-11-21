@@ -38,6 +38,7 @@ export interface MenuItem {
   is_best_seller: boolean;
   is_story_highlight: boolean;
   is_available: boolean;
+  likes_count?: number;
   category?: Category;
 }
 
@@ -54,6 +55,7 @@ export interface OrderItem {
   menu_item_id: string;
   quantity: number;
   unit_price_cents: number;
+  notes?: string | null;
   menu_item: MenuItem;
 }
 

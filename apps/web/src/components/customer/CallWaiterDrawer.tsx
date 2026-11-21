@@ -5,7 +5,9 @@ interface CallWaiterDrawerProps {
   isOpen: boolean;
   tableLabel: string;
   onClose: () => void;
-  onConfirmCall: (reason?: string) => Promise<{ success: boolean; remainingSeconds?: number }>;
+  onConfirmCall: (
+    reason?: string
+  ) => Promise<{ success: boolean; remainingSeconds?: number; error?: string; code?: string }>;
 }
 
 export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
@@ -20,10 +22,10 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   const reasons = [
-    'talheres e guardanapos',
-    'Fazer pedido ao atendente',
-    'Dúvida sobre o cardápio',
-    'Bebidas / Gelo e limão',
+    'Fazer pedido ao garçom',
+    'Guardanapos / Talheres',
+    'Molhos / Bebidas',
+    'Dúvidas sobre o cardápio',
   ];
 
   useEffect(() => {
@@ -53,6 +55,8 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
       } else if (res.remainingSeconds) {
         setCooldown(res.remainingSeconds);
         setFeedbackMessage(`Aguarde ${res.remainingSeconds}s antes de chamar novamente.`);
+      } else if (res.error) {
+        setFeedbackMessage(res.error);
       }
     } catch (e: any) {
       setFeedbackMessage(e.message || 'Erro ao chamar atendimento');
@@ -64,21 +68,30 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 transition-all duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="call-waiter-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 transition-all duration-150"
+    >
+      {/* Backdrop */}
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-md bg-tappo-surface border-t border-tappo-border rounded-t-3xl p-5 pb-8 shadow-2xl flex flex-col gap-4">
-        {/* Indicador de arraste */}
-        <div className="w-10 h-1 bg-zinc-700 rounded-full mx-auto" />
+      {/* Folha Modal em Liquid Glass */}
+      <div className="glass relative z-10 w-full max-w-md rounded-t-[32px] p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shadow-apple-glass flex flex-col gap-4 text-white">
+        {/* Indicador visual de arraste */}
+        <div className="w-10 h-1 bg-white/30 rounded-full mx-auto" />
 
-        {/* Top Header */}
+        {/* Top Header: Mesa e Botão Fechar */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-tappo-red uppercase tracking-wider">
+          <span className="glass px-3 py-1 rounded-full text-xs font-bold text-white/90">
             {tableLabel}
           </span>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-zinc-400 hover:text-white"
+            aria-label="Fechar"
+            className="glass min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-white/80 hover:text-white transition active:scale-95"
           >
             <X size={18} />
           </button>
@@ -86,24 +99,28 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
 
         {/* Título */}
         <div>
-          <h2 className="text-xl font-black text-white">Chamar Garçom</h2>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Selecione um motivo rápido para agilizar seu atendimento:
+          <h2 id="call-waiter-title" className="text-xl font-black text-white tracking-tight flex items-center gap-2">
+            <Bell size={20} className="text-cta" />
+            <span>Chamar Atendimento</span>
+          </h2>
+          <p className="text-xs text-text-2 mt-0.5">
+            Selecione um motivo rápido (opcional) para agilizar:
           </p>
         </div>
 
-        {/* Opções */}
+        {/* Opções táteis com alvos mínimos de 44px */}
         <div className="flex flex-col gap-2">
           {reasons.map((r) => {
             const isSelected = selectedReason === r;
             return (
               <button
                 key={r}
+                type="button"
                 onClick={() => setSelectedReason(isSelected ? '' : r)}
-                className={`py-3 px-4 rounded-xl text-xs font-bold text-left transition border ${
+                className={`min-h-[48px] py-3 px-4 rounded-2xl text-xs font-bold text-left transition active:scale-[0.99] border ${
                   isSelected
-                    ? 'bg-tappo-red/15 border-tappo-red text-white'
-                    : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                    ? 'glass-active shadow-sm'
+                    : 'glass text-white/85 hover:text-white'
                 }`}
               >
                 {r}
@@ -112,12 +129,14 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
           })}
         </div>
 
+        {/* Toasts são sólidos (--surface-2) */}
         {feedbackMessage && (
           <div
-            className={`p-3 rounded-xl text-xs font-bold text-center ${
-              feedbackMessage.includes('Erro') || feedbackMessage.includes('Aguarde')
-                ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+            role="alert"
+            className={`p-3.5 rounded-2xl text-xs font-bold text-center leading-relaxed bg-surface-2 border ${
+              feedbackMessage.includes('Erro') || feedbackMessage.includes('Aguarde') || feedbackMessage.includes('Bloqueio')
+                ? 'border-cta/40 text-rose-300'
+                : 'border-success/40 text-emerald-300'
             }`}
           >
             {feedbackMessage}
@@ -126,17 +145,18 @@ export const CallWaiterDrawer: React.FC<CallWaiterDrawerProps> = ({
 
         {/* Botão de Confirmação */}
         <button
+          type="button"
           onClick={handleConfirm}
           disabled={cooldown > 0 || isSubmitting}
-          className={`w-full py-4 rounded-xl text-xs font-black uppercase tracking-wider transition ${
+          className={`w-full min-h-[50px] py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition active:scale-[0.98] ${
             cooldown > 0
-              ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-              : 'bg-tappo-red hover:bg-tappo-red-hover text-white shadow-solid-red'
+              ? 'bg-surface-2 text-white/40 cursor-not-allowed border border-white/10'
+              : 'bg-cta hover:bg-[#d42732] text-white shadow-lg'
           }`}
         >
           {isSubmitting ? (
             <span className="flex items-center justify-center gap-2">
-              <Loader2 size={16} className="animate-spin" /> Chamando...
+              <Loader2 size={16} className="animate-spin" /> Chamando Garçom...
             </span>
           ) : cooldown > 0 ? (
             `Aguarde (${cooldown}s)`

@@ -3,14 +3,70 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --bg: #0B0B0C;
+    --surface: #151517;
+    --surface-2: #1C1C1E;
+    --text: #FFFFFF;
+    --text-2: rgba(255, 255, 255, 0.70);
+    --price: #F5C451;
+    --cta: #E5303B;
+    --success: #30D158;
+  }
+
   * {
     -webkit-tap-highlight-color: transparent;
   }
   
   html, body {
-    background-color: #141212;
-    color: #FFFFFF;
+    background-color: var(--bg);
+    color: var(--text);
     overflow-x: hidden;
+    font-family: -apple-system, "SF Pro Display", Inter, system-ui, sans-serif;
+  }
+}
+
+/* =========================================================================
+   REGRA DO VIDRO (LIQUID GLASS)
+   backdrop-filter existe SOMENTE nesta classe .glass
+   ========================================================================= */
+.glass {
+  background: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+@supports not (backdrop-filter: blur(24px)) {
+  .glass {
+    background: rgba(28, 28, 30, 0.94);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: rgba(28, 28, 30, 0.94);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Variante ativa para chips selecionados */
+.glass-active {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0B0B0C;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+/* Suporte estrito a prefers-reduced-motion (fades de 150ms) */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 150ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 150ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

@@ -17,6 +17,11 @@ import {
   ExternalLink,
   PowerOff,
   Radio,
+  ShieldCheck,
+  ShieldAlert,
+  MapPin,
+  Navigation,
+  Loader2,
 } from 'lucide-react';
 
 export const ChefDashboard: React.FC = () => {
@@ -36,6 +41,16 @@ export const ChefDashboard: React.FC = () => {
   // Modal de Detalhe e QR Code da Mesa
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+
+  // Localização e Proteção Anti-Trote
+  const [locationData, setLocationData] = useState<{
+    latitude: number | null;
+    longitude: number | null;
+    radius_meters: number;
+    has_geofencing: boolean;
+  } | null>(null);
+  const [isCalibratingGps, setIsCalibratingGps] = useState(false);
+  const [locationFeedback, setLocationFeedback] = useState<string | null>(null);
 
   const authHeaders = {
     'Content-Type': 'application/json',
@@ -74,10 +89,109 @@ export const ChefDashboard: React.FC = () => {
     }
   }, [token]);
 
+  const fetchLocationData = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/restaurant/location', { headers: authHeaders });
+      if (res.ok) {
+        const data = await res.json();
+        setLocationData(data);
+      }
+    } catch (err) {
+      console.error('Erro ao buscar dados de localização:', err);
+    }
+  }, [token]);
+
   useEffect(() => {
     fetchDashboardData();
     fetchMenuData();
-  }, [fetchDashboardData, fetchMenuData]);
+    fetchLocationData();
+  }, [fetchDashboardData, fetchMenuData, fetchLocationData]);
+
+  const handleCalibrateCurrentLocation = () => {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      setLocationFeedback('Geolocalização não suportada neste navegador.');
+      return;
+    }
+
+    setIsCalibratingGps(true);
+    setLocationFeedback(null);
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await fetch('/api/restaurant/location', {
+            method: 'PATCH',
+            headers: authHeaders,
+            body: JSON.stringify({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              enabled: true,
+            }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            setLocationData(data.location);
+            setLocationFeedback('📍 Restaurante calibrado com suas coordenadas atuais! O bloqueio anti-trote protegerá seu espaço.');
+            setTimeout(() => setLocationFeedback(null), 5000);
+          } else {
+            setLocationFeedback(data.error || 'Erro ao calibrar localização');
+          }
+        } catch (err: any) {
+          setLocationFeedback(err.message || 'Erro de conexão ao calibrar');
+        } finally {
+          setIsCalibratingGps(false);
+        }
+      },
+      (err) => {
+        setIsCalibratingGps(false);
+        setLocationFeedback(`Permissão de GPS necessária: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleUpdateRadius = async (newRadius: number) => {
+    try {
+      const res = await fetch('/api/restaurant/location', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ radius_meters: newRadius }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setLocationData(data.location);
+        setLocationFeedback(`Raio de proteção atualizado para ${newRadius}m.`);
+        setTimeout(() => setLocationFeedback(null), 3000);
+      }
+    } catch (err) {
+      console.error('Erro ao atualizar raio:', err);
+    }
+  };
+
+  const handleToggleGeofence = async () => {
+    if (!locationData) return;
+    try {
+      const willEnable = !locationData.has_geofencing;
+      if (willEnable) {
+        handleCalibrateCurrentLocation();
+        return;
+      }
+      const res = await fetch('/api/restaurant/location', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ enabled: false }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setLocationData(data.location);
+        setLocationFeedback('Modo Livre Ativado: Trava de GPS desativada temporariamente.');
+        setTimeout(() => setLocationFeedback(null), 4000);
+      }
+    } catch (err: any) {
+      setLocationFeedback(err.message || 'Erro ao alternar modo');
+    }
+  };
 
   useEffect(() => {
     if (!socket || !tenantId) return;
@@ -265,9 +379,30 @@ export const ChefDashboard: React.FC = () => {
                 <h1 className="text-3xl font-black text-white font-display tracking-tight">
                   Salão agora
                 </h1>
-                <span className="text-xs text-zinc-400 font-medium">
-                  {user?.tenant?.name || 'Trattoria Ribeiro'} · almoço
-                </span>
+                <div className="flex items-center gap-3 mt-1.5">
+                  <span className="text-xs text-zinc-400 font-medium">
+                    {user?.tenant?.name || 'Trattoria Ribeiro'} · salão ao vivo
+                  </span>
+                  {locationData?.has_geofencing ? (
+                    <button
+                      onClick={() => setActiveNav('tags')}
+                      className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold flex items-center gap-1.5 hover:bg-emerald-500/20 transition"
+                      title="Clique para configurar raio e localização"
+                    >
+                      <ShieldCheck size={13} />
+                      <span>Anti-Trote Ativo ({locationData.radius_meters}m)</span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setActiveNav('tags')}
+                      className="px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px] font-bold flex items-center gap-1.5 hover:bg-amber-500/20 transition"
+                      title="Clique para calibrar GPS e proteger contra trotes"
+                    >
+                      <ShieldAlert size={13} />
+                      <span>Trava GPS Livre (Clique para Calibrar)</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Contadores da Imagem 2 */}
@@ -486,6 +621,105 @@ export const ChefDashboard: React.FC = () => {
               </div>
             </div>
 
+            {/* CARD DE PROTEÇÃO ANTI-TROTE & CALIBRAÇÃO GPS */}
+            <div className="p-6 rounded-3xl bg-[#1C1818] border border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-xl">
+              <div className="flex flex-col gap-2 max-w-xl">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`p-2.5 rounded-2xl ${
+                      locationData?.has_geofencing
+                        ? 'bg-emerald-500/10 text-emerald-400'
+                        : 'bg-amber-500/10 text-amber-400'
+                    }`}
+                  >
+                    {locationData?.has_geofencing ? (
+                      <ShieldCheck size={24} />
+                    ) : (
+                      <ShieldAlert size={24} />
+                    )}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-black text-white flex items-center gap-2">
+                      <span>Proteção Anti-Trote & Localização por GPS</span>
+                      {locationData?.has_geofencing ? (
+                        <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                          Ativado ({locationData.radius_meters}m)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                          Modo Livre (Desativado)
+                        </span>
+                      )}
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                      {locationData?.has_geofencing
+                        ? `Apenas clientes fisicamente dentro de ${locationData.radius_meters}m do restaurante conseguem enviar pedidos e chamar garçom. Trotes remotos são automaticamente bloqueados.`
+                        : 'Qualquer pessoa com o link pode enviar pedidos. Clique em "Calibrar com Minha Localização Atual" para ativar o bloqueio contra trotes.'}
+                    </p>
+                  </div>
+                </div>
+
+                {locationFeedback && (
+                  <div className="mt-2 p-3 rounded-xl bg-zinc-900 border border-zinc-700 text-xs font-bold text-zinc-200">
+                    {locationFeedback}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+                {/* Seletor de Raio */}
+                {locationData?.has_geofencing && (
+                  <div className="flex items-center gap-2 bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2">
+                    <span className="text-xs text-zinc-400 font-bold whitespace-nowrap">Raio:</span>
+                    <select
+                      value={locationData.radius_meters}
+                      onChange={(e) => handleUpdateRadius(parseInt(e.target.value, 10))}
+                      className="bg-transparent text-xs font-black text-white outline-none cursor-pointer"
+                    >
+                      <option value={50} className="bg-zinc-900 text-white">50m (Compacto)</option>
+                      <option value={100} className="bg-zinc-900 text-white">100m (Padrão)</option>
+                      <option value={200} className="bg-zinc-900 text-white">200m (Amplo)</option>
+                      <option value={500} className="bg-zinc-900 text-white">500m (Complexo)</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* Botão de Calibração */}
+                <button
+                  onClick={handleCalibrateCurrentLocation}
+                  disabled={isCalibratingGps}
+                  className="py-3 px-4 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-black flex items-center justify-center gap-2 transition active:scale-95 shadow-md"
+                  title="Define as coordenadas do restaurante com a sua posição GPS atual"
+                >
+                  {isCalibratingGps ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin text-zinc-950" />
+                      <span>Calibrando GPS...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Navigation size={16} className="text-tappo-red" />
+                      <span>Calibrar GPS Aqui</span>
+                    </>
+                  )}
+                </button>
+
+                {/* Botão de Alternar Modo */}
+                {locationData && (
+                  <button
+                    onClick={handleToggleGeofence}
+                    className={`py-3 px-3.5 rounded-xl border text-xs font-bold transition active:scale-95 ${
+                      locationData.has_geofencing
+                        ? 'border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-300'
+                        : 'border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400'
+                    }`}
+                  >
+                    {locationData.has_geofencing ? 'Desativar Trava' : 'Ativar Trava'}
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Grid de Mesas com Links e QR Codes Prontos */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {tables.map((table) => {
@@ -595,7 +829,7 @@ export const ChefDashboard: React.FC = () => {
 
         {/* MODAL UNIVERSAL DE QR CODE & GRAVAÇÃO NFC DA MESA */}
         {selectedTable && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
             <div className="bg-[#181414] border border-zinc-700 p-6 rounded-3xl max-w-sm w-full flex flex-col items-center gap-4 text-center shadow-2xl">
               <div className="flex items-center justify-between w-full">
                 <span className="text-xs font-bold text-tappo-red uppercase tracking-wider">

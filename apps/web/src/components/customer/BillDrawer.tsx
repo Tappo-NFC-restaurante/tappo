@@ -8,12 +8,14 @@ export interface ConsumedItem {
   name: string;
   unitPriceCents: number;
   quantity: number;
+  notes?: string;
 }
 
 interface BillDrawerProps {
   isOpen: boolean;
   tableLabel: string;
   items: ConsumedItem[];
+  hasNewCartItems?: boolean;
   onClose: () => void;
   onUpdateQuantity: (itemId: string, newQuantity: number) => void;
   onConfirmBill: (data: {
@@ -22,19 +24,23 @@ interface BillDrawerProps {
     estimatedTotalCents: number;
     clientCoords?: { latitude: number; longitude: number } | null;
   }) => Promise<{ success: boolean; message?: string }>;
+  onSendOrder?: () => Promise<{ success: boolean; message?: string }>;
 }
 
 export const BillDrawer: React.FC<BillDrawerProps> = ({
   isOpen,
   tableLabel,
   items,
+  hasNewCartItems = false,
   onClose,
   onUpdateQuantity,
   onConfirmBill,
+  onSendOrder,
 }) => {
   const [includeTip, setIncludeTip] = useState(true);
   const [selectedMethod, setSelectedMethod] = useState<'CREDIT' | 'DEBIT' | 'PIX' | 'CASH'>('PIX');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const subtotalCents = items.reduce(
@@ -54,6 +60,25 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
     { id: 'DEBIT', label: 'Débito', icon: <CreditCard size={18} /> },
     { id: 'CASH', label: 'Dinheiro', icon: <Banknote size={18} /> },
   ];
+
+  const handleSendOrderClick = async () => {
+    if (!onSendOrder || isSubmittingOrder) return;
+    setIsSubmittingOrder(true);
+    setFeedback(null);
+    try {
+      const res = await onSendOrder();
+      if (res.success) {
+        setFeedback(res.message || 'Pedido enviado à cozinha com sucesso!');
+        setTimeout(() => {
+          setFeedback(null);
+        }, 3000);
+      }
+    } catch (e: any) {
+      setFeedback(e.message || 'Erro ao enviar pedido à cozinha');
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
 
   const handleConfirm = async () => {
     if (items.length === 0 || isSubmitting) return;
@@ -75,7 +100,7 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
         setTimeout(() => {
           onClose();
           setFeedback(null);
-        }, 2000);
+        }, 2200);
       }
     } catch (e: any) {
       setFeedback(e.message || 'Erro ao pedir conta');
@@ -87,73 +112,93 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 transition-all duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bill-drawer-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 transition-all duration-150"
+    >
+      {/* Backdrop */}
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-md max-h-[90vh] bg-tappo-surface border-t border-tappo-border rounded-t-3xl p-5 pb-8 shadow-2xl flex flex-col gap-4 overflow-y-auto no-scrollbar">
-        {/* Indicador de arraste */}
-        <div className="w-10 h-1 bg-zinc-700 rounded-full mx-auto" />
+      {/* Folha Modal em Liquid Glass */}
+      <div className="glass relative z-10 w-full max-w-md max-h-[92vh] rounded-t-[32px] p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shadow-apple-glass flex flex-col gap-4 overflow-y-auto no-scrollbar text-white">
+        {/* Indicador visual de arraste */}
+        <div className="w-10 h-1 bg-white/30 rounded-full mx-auto" />
 
         {/* Top Header */}
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-tappo-red uppercase tracking-wider">
+          <span className="glass px-3 py-1 rounded-full text-xs font-bold text-white/90">
             {tableLabel}
           </span>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-full text-zinc-400 hover:text-white"
+            aria-label="Fechar"
+            className="glass min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-white/80 hover:text-white transition active:scale-95"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Título */}
-        <h2 className="text-xl font-black text-white">Pedir a Conta</h2>
+        <h2 id="bill-drawer-title" className="text-xl font-black text-white tracking-tight">
+          Conta da Mesa
+        </h2>
 
         {/* Lista de Consumo */}
         <div className="flex flex-col gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-text-2">
             Consumo da Mesa
           </span>
 
           {items.length === 0 ? (
-            <div className="p-4 rounded-xl bg-zinc-900 border border-zinc-800 text-center text-xs text-zinc-400">
-              Nenhum item consumido ainda.
+            <div className="p-4 rounded-2xl bg-surface-2 border border-white/10 text-center text-xs text-text-2">
+              Nenhum item consumido ainda nesta mesa.
             </div>
           ) : (
-            <div className="flex flex-col gap-2 bg-zinc-900 p-3 rounded-2xl border border-zinc-800">
+            <div className="flex flex-col gap-2 bg-surface-2/90 p-3.5 rounded-2xl border border-white/10">
               {items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between py-2 border-b border-zinc-800 last:border-0"
+                  className="flex items-center justify-between py-2 border-b border-white/10 last:border-0"
                 >
-                  <div className="flex flex-col">
-                    <span className="text-xs font-bold text-white">{item.name}</span>
-                    <span className="text-[11px] text-zinc-400">
+                  <div className="flex flex-col flex-1 min-w-0 pr-2">
+                    <span className="text-xs font-bold text-white truncate">{item.name}</span>
+                    <span className="text-[11px] text-text-2">
                       {formatCurrency(item.unitPriceCents)} cada
                     </span>
+                    {item.notes && (
+                      <span className="text-[10px] text-text-2/80 italic truncate mt-0.5">
+                        Obs: {item.notes}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 bg-zinc-800 px-2 py-1 rounded-lg">
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="glass px-1.5 py-0.5 rounded-full flex items-center gap-1">
                       <button
+                        type="button"
                         onClick={() => onUpdateQuantity(item.id, Math.max(0, item.quantity - 1))}
-                        className="text-zinc-400 hover:text-white p-0.5"
+                        aria-label="Diminuir quantidade"
+                        className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-white/70 hover:text-white transition active:scale-90"
                       >
-                        <Minus size={12} />
+                        <Minus size={14} />
                       </button>
-                      <span className="text-xs font-bold text-white px-1">
+                      <span className="text-xs font-bold text-white px-1 min-w-[16px] text-center">
                         {item.quantity}
                       </span>
                       <button
+                        type="button"
                         onClick={() => onUpdateQuantity(item.id, item.quantity + 1)}
-                        className="text-zinc-400 hover:text-white p-0.5"
+                        aria-label="Aumentar quantidade"
+                        className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-white/70 hover:text-white transition active:scale-90"
                       >
-                        <Plus size={12} />
+                        <Plus size={14} />
                       </button>
                     </div>
 
-                    <span className="text-xs font-black text-white min-w-[65px] text-right">
+                    <span className="text-xs font-black text-price min-w-[65px] text-right">
                       {formatCurrency(item.unitPriceCents * item.quantity)}
                     </span>
                   </div>
@@ -163,33 +208,33 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
           )}
         </div>
 
-        {/* Totais & 10% */}
-        <div className="flex flex-col gap-2 bg-zinc-900 p-4 rounded-2xl border border-zinc-800">
-          <div className="flex justify-between text-xs text-zinc-400">
+        {/* Totais & Gorjeta sugerida */}
+        <div className="flex flex-col gap-2 bg-surface-2/90 p-4 rounded-2xl border border-white/10">
+          <div className="flex justify-between text-xs text-text-2">
             <span>Subtotal</span>
-            <span className="font-semibold text-zinc-200">
+            <span className="font-semibold text-white">
               {formatCurrency(subtotalCents)}
             </span>
           </div>
 
-          <label className="flex items-center justify-between text-xs text-zinc-300 cursor-pointer select-none py-1 border-t border-zinc-800 mt-1">
+          <label className="flex items-center justify-between text-xs text-text-2 cursor-pointer select-none py-1.5 border-t border-white/10 mt-1">
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
                 checked={includeTip}
                 onChange={(e) => setIncludeTip(e.target.checked)}
-                className="w-4 h-4 rounded text-tappo-red bg-zinc-800 border-zinc-700"
+                className="w-4 h-4 rounded text-cta bg-surface border-white/20"
               />
-              <span>Gorjeta de 10% sugerida</span>
+              <span>Gorjeta de 10% do garçom</span>
             </div>
-            <span className="font-semibold text-zinc-400">
+            <span className="font-semibold text-text-2">
               {formatCurrency(tipCents)}
             </span>
           </label>
 
-          <div className="flex justify-between items-baseline pt-2 border-t border-zinc-800 mt-1">
+          <div className="flex justify-between items-baseline pt-2 border-t border-white/10 mt-1">
             <span className="text-sm font-black text-white">Total a Pagar</span>
-            <span className="text-xl font-black text-white tracking-tight">
+            <span className="text-xl font-black text-price tracking-tight">
               {formatCurrency(totalCents)}
             </span>
           </div>
@@ -197,8 +242,8 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
 
         {/* Forma de Pagamento */}
         <div className="flex flex-col gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Como deseja pagar?
+          <span className="text-[11px] font-bold uppercase tracking-wider text-text-2">
+            Forma de Pagamento
           </span>
 
           <div className="grid grid-cols-4 gap-2">
@@ -207,11 +252,12 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
               return (
                 <button
                   key={pm.id}
+                  type="button"
                   onClick={() => setSelectedMethod(pm.id)}
-                  className={`flex flex-col items-center justify-center gap-1.5 py-3 rounded-xl text-xs font-bold transition border ${
+                  className={`min-h-[52px] flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[11px] font-bold transition active:scale-95 ${
                     isSelected
-                      ? 'bg-tappo-red text-white border-tappo-red shadow-solid-red'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+                      ? 'glass-active shadow-sm'
+                      : 'glass text-white/80 hover:text-white'
                   }`}
                 >
                   <span>{pm.icon}</span>
@@ -222,30 +268,62 @@ export const BillDrawer: React.FC<BillDrawerProps> = ({
           </div>
         </div>
 
+        {/* Toasts são sólidos (--surface-2) */}
         {feedback && (
-          <div className="p-3 rounded-xl text-xs font-bold text-center bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <div
+            role="alert"
+            className={`p-3.5 rounded-2xl text-xs font-bold text-center leading-relaxed bg-surface-2 border ${
+              feedback.includes('Erro') ||
+              feedback.includes('Bloqueio') ||
+              feedback.includes('fora') ||
+              feedback.includes('Aguarde')
+                ? 'border-cta/40 text-rose-300'
+                : 'border-success/40 text-emerald-300'
+            }`}
+          >
             {feedback}
           </div>
         )}
 
-        {/* Botão de Envio */}
-        <button
-          onClick={handleConfirm}
-          disabled={items.length === 0 || isSubmitting}
-          className={`w-full py-4 rounded-xl text-xs font-black uppercase tracking-wider transition ${
-            items.length === 0
-              ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-              : 'bg-tappo-red hover:bg-tappo-red-hover text-white shadow-solid-red'
-          }`}
-        >
-          {isSubmitting ? (
-            <span className="flex items-center justify-center gap-2">
-              <Loader2 size={16} className="animate-spin" /> Solicitando...
-            </span>
-          ) : (
-            `Pedir Conta • ${paymentMethods.find((p) => p.id === selectedMethod)?.label}`
+        <div className="flex flex-col gap-2.5 pt-1">
+          {/* Botão de Enviar Pedido para a Cozinha */}
+          {hasNewCartItems && onSendOrder && (
+            <button
+              type="button"
+              onClick={handleSendOrderClick}
+              disabled={isSubmitting || isSubmittingOrder}
+              className="w-full min-h-[50px] py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider glass text-white hover:bg-white/15 transition active:scale-95 flex items-center justify-center gap-2"
+            >
+              {isSubmittingOrder ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 size={16} className="animate-spin" /> Enviando Pedido...
+                </span>
+              ) : (
+                <span>🍳 Enviar Pedido para a Cozinha</span>
+              )}
+            </button>
           )}
-        </button>
+
+          {/* Botão de Pedir Conta */}
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={items.length === 0 || isSubmitting || isSubmittingOrder}
+            className={`w-full min-h-[50px] py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition active:scale-[0.98] ${
+              items.length === 0
+                ? 'bg-surface-2 text-white/40 cursor-not-allowed border border-white/10'
+                : 'bg-cta hover:bg-[#d42732] text-white shadow-lg'
+            }`}
+          >
+            {isSubmitting ? (
+              <span className="flex items-center justify-center gap-2">
+                <Loader2 size={16} className="animate-spin" /> Solicitando Garçom...
+              </span>
+            ) : (
+              `Pedir a Conta • ${paymentMethods.find((p) => p.id === selectedMethod)?.label}`
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
